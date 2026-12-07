@@ -1,0 +1,72 @@
+# MATE-OPD Router configuration
+# Use this file with: python -m verl.trainer.main_ppo --config-name mate_opd
+
+defaults:
+  - vopd
+  - _self_
+
+data:
+  choice_answer_only: true
+
+actor_rollout_ref:
+  model:
+    use_remove_padding: false
+    use_fused_kernels: false
+    override_config:
+      # Router gradients traverse the frozen teacher. Use SDPA so supported
+      # CUDA kernels can avoid eager attention's full [B,H,S,S] intermediates.
+      attn_implementation: sdpa
+  rollout:
+    # Let vLLM derive the exact attention block and padded GDN/Mamba page
+    # sizes after the attention backend is initialized in each rollout worker.
+    enable_prefix_caching: false
+    engine_kwargs:
+      vllm:
+        disable_hybrid_kv_cache_manager: false
+        gdn_prefill_backend: triton
+  actor:
+    use_dynamic_bsz: false
+    use_remove_padding: false
+    ulysses_sequence_parallel_size: 1
+    ppo_micro_batch_size_per_gpu: 1
+    ppo_epochs: 1
+    fsdp_config:
+      use_orig_params: true
+    policy_loss:
+      loss_mode: mate_opd
+    router:
+      enabled: true
+      hidden_dim: 512
+      router_temperature: 1.0
+      relational_lambda: 0.1
+      outer_lr: 1.0e-4
+      inner_lr: 1.0e-3
+      outer_interval: 1
+      evidence_scale: 1.0
+      max_relative_distance: 32
+      use_gradient_checkpointing: false
+      bilevel_enabled: true
+      bilevel_mode: higher_order
+      outer_batch_fraction: 0.5
+      meta_student_enabled: true
+      causal_outer_enabled: true
+      meta_update_mode: functional_adamw
+      meta_sync_every: 1
+      meta_gdn_recompute: true
+      meta_gdn_block_size: 256
+      meta_activation_cpu_offload: true
+      meta_activation_pin_memory: false
+      meta_activation_max_host_gib: 196.0
+      meta_activation_host_fraction: 0.95
+    self_distillation:
+      full_logit_distillation: true
+      teacher_reliability_enabled: false
+      teacher_ce_fallback_enabled: false
+      answer_target_calibration_enabled: false
+      gamma: 1.0
+      distillation_topk: null
+      alpha: 1.0
+      teacher_always_on: false
+      teacher_image_key: null
+      teacher_model_source: legacy
+      teacher_regularization: ema
